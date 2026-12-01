@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Checked against Pro 11.0.0 / Cornerstone 11.0.0 by static review of the theme package. Every Cornerstone entry point the plugin uses is still there with the same signatures: 13 `cornerstone()` services, 14 classes, 56 `method_exists()`-guarded methods, 19 `cs_*`/`cornerstone_*` functions, 11 hooks, and the meta and option keys. Pro 11 still maps the Global CSS/JS options to `x_custom_styles`/`x_custom_scripts`, and 11.0 adds no version migration step. The new elements and the `icon` → `fa-icon` parameter alias are read from the live registries. The read-only smoke suite has not yet been run on an 11.0 install.
+
+### Fixed
+
+- **`set_variables` and Cornerstone 11's variable groups.** Cornerstone 11's Variables manager sorts variables into groups stored in the same `cs_theme_variables` list as `{id, title, children}` entries, and skips them when it prints `:root`. `VariableItems::merge()` treated a group as a variable, which caused three problems:
+  - removing a variable left its id in its group's `children`;
+  - a group's id could be matched, given a `value` and reported as a variable;
+  - `count` included the groups.
+
+  Groups are now never matched or reported as variables. Removing a variable takes its stored id out of every group's `children`, as the builder's own delete does. A new variable whose name is a group's id is refused, since both share the list's id key. A new variable lands in no group (shown under "General"). `set_variables` reports `count` for variables only, and a new `groups` count.
+
+### Documentation
+
+- README: on Cornerstone 11, an Application Password named "Cornerstone MCP" is held to Cornerstone's own MCP endpoint (`cs_ai_scope_app_password`), so it gets a 403 on Pro Extended's endpoint.
+- README: an open builder tab saves its whole copy of a document and silently discards an MCP write made after it was opened.
+
 ## [1.5.4] - 2026-11-19
 
 Checked against the Cornerstone 7.9.7 and 7.9.8 (Pro 6.9.7, 6.9.8) release notes. 7.9.7's HTTP Status code conditions and extra Section separators need no change: conditions resolve through `ConditionRules` and the `cs_condition_rule_*` filters, and separators come through the element's own control surface. Neither has been exercised on a 7.9.8 install yet, nor have the new reporting fields below — the read-only smoke suite covers them and wants a run.

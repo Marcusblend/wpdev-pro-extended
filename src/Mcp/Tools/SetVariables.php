@@ -24,7 +24,7 @@ final class SetVariables implements ToolInterface, AnnotatedToolInterface
 
     public function description(): string
     {
-        return 'Add, change or remove Cornerstone Global Variables. Each becomes a CSS custom property on :root, so an element set to var(--name) follows the variable instead of carrying a copy of the value — which is how a look becomes global and stays editable. variables is a map of name => value, or a list of {id, value, breakpoints} where breakpoints is one value per breakpoint. remove lists names to drop. Names take letters, numbers, dashes and underscores; a leading "--" is optional. The stored list is backed up first, and dry_run reports the result without writing. Read them back with get_theme_options (key cs_theme_variables).';
+        return 'Add, change or remove Cornerstone Global Variables. Each becomes a CSS custom property on :root, so an element set to var(--name) follows the variable instead of carrying a copy of the value — which is how a look becomes global and stays editable. variables is a map of name => value, or a list of {id, value, breakpoints} where breakpoints is one value per breakpoint. remove lists names to drop. Names take letters, numbers, dashes and underscores; a leading "--" is optional. On Cornerstone 11, the Variables manager\'s groups are kept as they are: a new variable lands in no group (shown under "General"), a removed one is also taken out of its group, and a name already used by a group is refused. The stored list is backed up first, and dry_run reports the result without writing. Read them back with get_theme_options (key cs_theme_variables).';
     }
 
     public function inputSchema(): array
@@ -80,7 +80,10 @@ final class SetVariables implements ToolInterface, AnnotatedToolInterface
             'added'     => $merged['added'],
             'changed'   => $merged['changed'],
             'removed'   => $merged['removed'],
-            'count'     => count($merged['items']),
+            // Variables only: Cornerstone 11 keeps its variable groups in the
+            // same list, and a group prints no custom property.
+            'count'     => count(VariableItems::variables($merged['items'])),
+            'groups'    => count($merged['items']) - count(VariableItems::variables($merged['items'])),
             // Stored items this plugin cannot read are kept and counted, but
             // there is nothing to report for them.
             'variables' => array_values(array_map(static fn (array $item): array => [
@@ -89,7 +92,7 @@ final class SetVariables implements ToolInterface, AnnotatedToolInterface
                 'property'  => VariableItems::property((string) $item['id']),
                 'reference' => VariableItems::reference((string) $item['id']),
                 'responsive' => isset($item['_bp']['value']),
-            ], array_filter($merged['items'], static fn (mixed $item): bool => is_array($item) && is_scalar($item['id'] ?? null)))),
+            ], array_filter(VariableItems::variables($merged['items']), static fn (mixed $item): bool => is_array($item) && is_scalar($item['id'] ?? null)))),
         ];
 
         if ($merged['added'] === [] && $merged['changed'] === [] && $merged['removed'] === []) {

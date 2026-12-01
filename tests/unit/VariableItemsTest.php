@@ -63,6 +63,43 @@ T::same(['brand'], $removed['removed'], 'a stored name is removed');
 T::same(1, count($removed['items']), 'and leaves the rest');
 T::same([], VariableItems::merge($stored, [], ['nothere'])['removed'], 'removing a name that is not there is quiet');
 
+// Cornerstone 11 groups ---------------------------------------------------------
+// The Variables manager keeps its groups in the same list: {id, title, children}.
+
+$grouped = [
+    ['id' => 'all-1', 'title' => 'Brand', 'children' => ['--brand', 'accent']],
+    ['id' => '--brand', 'value' => '#0a7d4b'],
+    ['id' => 'accent', 'value' => '#c0392b'],
+    ['id' => 'gutter', 'value' => '2rem'],
+    ['id' => 'all-2', 'title' => 'Empty', 'children' => []],
+];
+
+T::ok(VariableItems::isGroup($grouped[0]), 'an entry with children is a group');
+T::ok(! VariableItems::isGroup($grouped[1]), 'an entry without children is a variable');
+T::same(3, count(VariableItems::variables($grouped)), 'variables() leaves the groups out');
+
+$groupRemoved = VariableItems::merge($grouped, [], ['brand']);
+T::same(['brand'], $groupRemoved['removed'], 'a grouped variable is removed by its name');
+T::same(['accent'], $groupRemoved['items'][0]['children'], 'and its stored id ("--brand") leaves the group\'s children');
+T::same('Brand', $groupRemoved['items'][0]['title'], 'the group keeps its title');
+T::same([], $groupRemoved['items'][3]['children'], 'a group that did not hold it is unchanged');
+T::same(4, count($groupRemoved['items']), 'both groups stay in the list');
+
+T::same([], VariableItems::merge($grouped, [], ['all-1'])['removed'], 'remove never drops a group');
+T::same(5, count(VariableItems::merge($grouped, [], ['all-1'])['items']), 'and the list is left whole');
+
+$groupTaken = VariableItems::merge($grouped, ['all-1' => '4px']);
+T::same(1, count($groupTaken['errors']), 'a new variable cannot take a group\'s id');
+T::ok(! array_key_exists('value', $groupTaken['items'][0]), 'and the group is not given a value');
+
+$groupedAdd = VariableItems::merge($grouped, ['radius' => '4px']);
+T::same(['radius'], $groupedAdd['added'], 'a new variable is added beside the groups');
+T::same(['--brand', 'accent'], $groupedAdd['items'][0]['children'], 'into no group: the children are unchanged');
+
+$groupedChange = VariableItems::merge($grouped, ['accent' => 'red']);
+T::same(['accent'], $groupedChange['changed'], 'a grouped variable changes in place');
+T::same(['--brand', 'accent'], $groupedChange['items'][0]['children'], 'and stays in its group');
+
 // Stored items the call does not touch ------------------------------------------
 
 $odd = [
@@ -179,5 +216,22 @@ T::same(strlen($storedSchema), $preview['json_bytes'], 'set_global_parameters wi
 
 $asString = $setParameters->execute(['json' => '{"a":{}}', 'dry_run' => true]);
 T::same(strlen('{"a":{}}'), $asString['json_bytes'], 'and a schema passed as a string is kept as that string');
+
+WpStub::reset();
+
+// set_variables reports variables, not the Cornerstone 11 groups beside them ---------
+
+WpStub::reset();
+WpStub::$options[VariableItems::OPTION] = $grouped;
+
+$setVariables = new ProExtended\Mcp\Tools\SetVariables(
+    new ProExtended\Cornerstone\DocumentGateway(),
+    new ProExtended\Settings\SettingsBackups(new ProExtended\Cornerstone\DocumentGateway())
+);
+
+$groupedPreview = $setVariables->execute(['variables' => ['radius' => '4px'], 'dry_run' => true]);
+T::same(4, $groupedPreview['count'], 'set_variables counts the variables only');
+T::same(2, $groupedPreview['groups'], 'and the groups apart');
+T::same(['--brand', 'accent', 'gutter', 'radius'], array_column($groupedPreview['variables'], 'id'), 'no group is listed as a variable');
 
 WpStub::reset();

@@ -13,6 +13,16 @@ namespace ProExtended\Settings;
  * change the variable and everything referring to var(--name) follows, instead
  * of the value being copied into every element that uses it.
  *
+ * Since Cornerstone 11 the Variables manager also sorts variables into groups,
+ * and keeps the groups in the same list: a group is an entry {id, title,
+ * children} whose children are the ids of the variables it holds, and a
+ * variable in no group shows under "General". Cornerstone skips any entry with
+ * children when it prints :root (cs_global_variables_items()), and the builder
+ * drops a deleted variable's id from every group's children. A group is never a
+ * variable here: it is not matched, changed or reported as one, its id cannot
+ * be taken by a new variable (both share the list's id key), and removing a
+ * variable takes its id out of the groups as the builder does.
+ *
  * Pure PHP with no WordPress calls, so it is unit-tested without a site.
  */
 final class VariableItems
@@ -47,12 +57,23 @@ final class VariableItems
         // Normalised name => the positions of the stored items it matches.
         $index = [];
 
+        // Normalised ids of the Cornerstone 11 groups, which share the list
+        // and its id key with the variables but are never variables.
+        $groupIds = [];
+
         foreach ($items as $position => $item) {
             $id = is_array($item) ? self::normalizeId($item['id'] ?? '') : null;
 
-            if ($id !== null) {
-                $index[$id][] = $position;
+            if ($id === null) {
+                continue;
             }
+
+            if (self::isGroup($item)) {
+                $groupIds[$id] = true;
+                continue;
+            }
+
+            $index[$id][] = $position;
         }
 
         $added = [];
@@ -90,7 +111,16 @@ final class VariableItems
                 return $entry;
             };
 
+            if (! isset($index[$id]) && isset($groupIds[$id])) {
+                // A new variable would share its id with the group, and the
+                // manager tells its entries apart by that id alone.
+                $errors[] = sprintf('"%s" is the id of a variable group in the Variables manager. Choose another name for the variable.', $id);
+                continue;
+            }
+
             if (! isset($index[$id])) {
+                // A new variable lands in no group, which the manager shows
+                // under "General".
                 $items[] = $apply(['id' => $id]);
                 $index[$id] = [array_key_last($items)];
                 $added[] = $id;
@@ -113,6 +143,10 @@ final class VariableItems
 
         $removed = [];
 
+        // The ids exactly as they were stored, which is how group children
+        // name them ("--brand" stays "--brand").
+        $removedStoredIds = [];
+
         foreach ($remove as $id) {
             $id = self::normalizeId($id);
 
@@ -121,11 +155,16 @@ final class VariableItems
             }
 
             foreach ($index[$id] as $position) {
+                $removedStoredIds[] = $items[$position]['id'];
                 unset($items[$position]);
             }
 
             unset($index[$id]);
             $removed[] = $id;
+        }
+
+        if ($removedStoredIds !== []) {
+            $items = self::dropFromGroups($items, $removedStoredIds);
         }
 
         return [
@@ -135,6 +174,55 @@ final class VariableItems
             'removed' => $removed,
             'errors'  => $errors,
         ];
+    }
+
+    /**
+     * Whether a stored entry is a Cornerstone 11 variable group rather than a
+     * variable: Cornerstone tells them apart by the children key alone.
+     */
+    public static function isGroup(mixed $item): bool
+    {
+        return is_array($item) && array_key_exists('children', $item);
+    }
+
+    /**
+     * The stored entries that are variables, without the groups.
+     *
+     * @param  array<int, mixed> $items
+     * @return array<int, mixed>
+     */
+    public static function variables(array $items): array
+    {
+        return array_values(array_filter($items, static fn (mixed $item): bool => ! self::isGroup($item)));
+    }
+
+    /**
+     * Take removed variables out of every group's children, as the builder does
+     * when a variable is deleted, so no group points at a variable that is gone.
+     * Groups that did not hold them are left exactly as stored.
+     *
+     * @param  array<int, mixed> $items
+     * @param  array<int, mixed> $ids   Ids exactly as they were stored.
+     * @return array<int, mixed>
+     */
+    private static function dropFromGroups(array $items, array $ids): array
+    {
+        foreach ($items as $position => $item) {
+            if (! self::isGroup($item) || ! is_array($item['children'])) {
+                continue;
+            }
+
+            $children = array_values(array_filter(
+                $item['children'],
+                static fn (mixed $child): bool => ! in_array($child, $ids, true)
+            ));
+
+            if ($children !== array_values($item['children'])) {
+                $items[$position]['children'] = $children;
+            }
+        }
+
+        return $items;
     }
 
     /**
