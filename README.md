@@ -70,6 +70,8 @@ To allow your AI assistant to interact with your WordPress site, you need two th
 
 1. **An Application Password** — Go to your WordPress admin → **Users → Your Profile** → scroll down to **Application Passwords**. Enter a name (e.g., "MCP") and click **Add New Application Password**. Copy the generated password.
 
+   > **Cornerstone 11:** do not name it **"Cornerstone MCP"**. Cornerstone 11 restricts any Application Password with that name (or with the Cornerstone MCP app id) to its own MCP endpoint through a `rest_pre_dispatch` filter (`cs_ai_scope_app_password`), so Pro Extended's endpoint would answer `403 cs_ai_mcp_password_scope`. Any other name is unaffected.
+
 2. **A Base64-encoded credential string** — The MCP server uses HTTP [Basic Authentication](https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication#basic_authentication_scheme). You need to encode your `username:password` pair in Base64.
 
    **How to generate your Base64 string:**
@@ -272,6 +274,7 @@ Every tool declares MCP annotations (`title`, `readOnlyHint`, `destructiveHint`,
 - `write_path` is `cornerstone-api` when the write went through Cornerstone's own Document API (so its component registry, assignment rules and generated styles are refreshed exactly as the builder does), and `fallback` when Pro Extended wrote the same data directly and cleared those caches itself.
 - Page writes (`create_page`, `deploy_layout`, `update_layout`) go through `Document::save()` like a builder save: the `_cornerstone_override` flag is cleared, `cornerstone_before_save_content` / `cornerstone_after_save_content` and `cs_save_document` fire once, and `post_content` is rebuilt in the site's storage mode (rendered HTML, or `[cs_content]` shortcodes on sites that use them). As in the builder, the children of tabs, accordions and maps keep the `_id` Cornerstone gives them.
 - `deploy_layout` on a header, footer, layout or component document is a full replace of the shape `get_layout` returns. Settings the payload leaves out return to their defaults; the title, slug, a document's custom scripts/styles and a single/archive layout's type are kept.
+- An open builder tab can undo an MCP write. Cornerstone (still in 11.0) saves the builder's whole in-memory copy of a document without a post lock or a modified-date check, so a tab opened before an MCP write discards that write on its next save, with no warning. Don't write to a document that is open in the builder, and reload the builder after an MCP write.
 - A tool that fails while running returns a normal result with `isError: true` and the reason. Unknown tools, a missing tool name and missing capabilities are JSON-RPC errors.
 - Object and array arguments may also be sent as JSON strings; they are decoded before validation.
 
